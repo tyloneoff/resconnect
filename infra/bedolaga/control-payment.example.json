@@ -1,0 +1,102 @@
+{
+  "schema_version": 2,
+  "provider": "platega",
+  "status": "not-run",
+  "observed_at": "1970-01-01T00:00:00Z",
+  "transaction_reference_hmac_sha256": "replace-with-offline-reviewer-hmac-sha256-not-the-raw-reference",
+  "amount_kopeks": 0,
+  "period_days": 0,
+  "currency": "RUB",
+  "checkout_slug": "res-connect",
+  "cabinet_origin": "https://vpn.example.com",
+  "return_url": "https://vpn.example.com/payment/success",
+  "failed_url": "https://vpn.example.com/payment/failed",
+  "webhook_status": "not-received",
+  "source_offer_status": "not-checked",
+  "source_offer_sha256": "replace-with-public-archive-sha256",
+  "source_offer_size_bytes": 0,
+  "source_offer_commit": "37713d07cffe02c65ae265afdb1091466247cbbf",
+  "source_offer_license": "AGPL-3.0",
+  "source_offer_notice_present": false,
+  "runtime_image_id": "sha256:replace-with-exact-promoted-candidate-image-id",
+  "dns": {
+    "hostname": "vpn.example.com",
+    "status": "not-resolved",
+    "a_records": []
+  },
+  "tariff_contract": {
+    "landing_active": false,
+    "tariff_count": 0,
+    "period_prices_kopeks": {},
+    "device_limit": 0,
+    "extra_device_price_kopeks": 0,
+    "currency": "RUB",
+    "payment_method": "platega"
+  },
+  "callback_idempotency": {
+    "authenticated": false,
+    "delivery_attempts": 0,
+    "successful_responses": 0,
+    "provider_payment_rows": 0,
+    "guest_purchase_rows": 0,
+    "fulfillment_count": 0
+  },
+  "provider_contract": {
+    "request_auth_headers_verified": [],
+    "callback_auth_headers_verified": [],
+    "callback_url": "https://vpn.example.com/platega-webhook",
+    "trusted_tls_certificate": false,
+    "metadata_user_id": "not-implemented",
+    "chargeback_status": "not-handled"
+  },
+  "commercial_policy": {
+    "status": "not-verified",
+    "mode": "blocked",
+    "protected_marker": "old-users",
+    "protected_squad_uuid": "replace-with-old-users-squad-uuid",
+    "artifact_sha256": "replace-with-sha256-of-reviewed-policy-artifact",
+    "allowed_remnawave_sinks": [
+      "POST /api/users:create-owned-commercial",
+      "POST /api/users:create-owned-trial-when-separately-enabled",
+      "PATCH /api/users:renew-owned-entitlement",
+      "PATCH /api/users:set-owned-device-limit",
+      "PATCH /api/users:disable-owned-entitlement"
+    ]
+  },
+  "payment_exercise": {
+    "commitment_scheme": "HMAC-SHA-256 with offline reviewer key and res-connect-cabinet-evidence-v2 domain prefix",
+    "base_reference_hmac_sha256": "replace-with-base-reference-hmac-sha256",
+    "renewal_reference_hmac_sha256": "replace-with-renewal-reference-hmac-sha256",
+    "device_addon_reference_hmac_sha256": "replace-with-device-addon-reference-hmac-sha256",
+    "base_amount_kopeks": 5900,
+    "renewal_amount_kopeks": 5900,
+    "device_addon_amount_kopeks": 4900,
+    "base_period_days": 3,
+    "renewal_period_days": 3,
+    "device_addon_count": 1,
+    "base_confirmed": false,
+    "base_replay_idempotent": false,
+    "renewal_confirmed": false,
+    "renewal_replay_idempotent": false,
+    "device_addon_confirmed": false,
+    "device_addon_replay_idempotent": false,
+    "device_addon_chargeback_confirmed": false,
+    "renewal_chargeback_confirmed": false,
+    "base_chargeback_confirmed": false,
+    "protected_user_unchanged": false,
+    "protected_snapshot_before_sha256": "replace-with-canonical-protected-snapshot-sha256",
+    "protected_snapshot_after_sha256": "replace-with-canonical-protected-snapshot-sha256",
+    "protected_user_targeted_mutation_calls": 0,
+    "final_applying_rows": 0,
+    "final_chargeback_rows": 0
+  },
+  "exercise_side_effects": {
+    "telegram_api_calls": 0,
+    "background_tasks_started": 0,
+    "provider_payment_rows": 0,
+    "guest_purchase_rows": 0,
+    "remnawave_post_user_calls": 0,
+    "remnawave_patch_user_calls": 0,
+    "remnawave_delete_user_calls": 0
+  }
+}

@@ -1,0 +1,272 @@
+name: res-connect-bedolaga-canary
+
+services:
+  preflight:
+    image: python:3.13-alpine
+    restart: "no"
+    # The protected bind-mounted inputs are mode 0600 and owned by the
+    # verified release operator (uid/gid 1000 on the production host).
+    user: "1000:1000"
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command:
+      - python
+      - /canary/bedolaga_canary_preflight.py
+      - /canary/.env.canary
+      - --guard-file
+      - /canary/.env.canary.guard
+      - --evidence-file
+      - /canary/evidence.json
+      - --source-lock
+      - /canary/source-lock.json
+      - --mode
+      - production-canary
+    volumes:
+      - type: bind
+        source: ../../scripts/bedolaga_canary_preflight.py
+        target: /canary/bedolaga_canary_preflight.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.canary
+        target: /canary/.env.canary
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.canary.guard
+        target: /canary/.env.canary.guard
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./evidence.canary.json
+        target: /canary/evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./source-lock.json
+        target: /canary/source-lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+  postgres:
+    image: postgres:15-alpine
+    restart: "no"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - bedolaga_canary_pg:/var/lib/postgresql/data
+    networks:
+      - canary
+      - schema-init
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: "no"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - bedolaga_canary_redis:/data
+    networks:
+      - canary
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  schema-init:
+    profiles:
+      - schema-init
+    image: res-connect-bedolaga:v3.65.1
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      BEDOLAGA_SOURCE_COMMIT: ec0a2cdddb0801ca2e8f24179416cf67ad2f364a
+      VCS_REF: ec0a2cdddb0801ca2e8f24179416cf67ad2f364a
+      CANARY_SCHEMA_INIT: "true"
+      BOT_TOKEN: 99999:migration_only_inert_token_never_sent_abcdefghijk
+      DATABASE_MODE: postgresql
+      DATABASE_URL: ""
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: bedolaga_canary
+      POSTGRES_USER: bedolaga_canary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      DATABASE_POOL_SIZE: "1"
+      DATABASE_MAX_OVERFLOW: "0"
+      REMNAWAVE_API_URL: ""
+      REMNAWAVE_API_KEY: ""
+      REMNAWAVE_SECRET_KEY: ""
+      REMNAWAVE_USERNAME: ""
+      REMNAWAVE_PASSWORD: ""
+      REMNAWAVE_CADDY_TOKEN: ""
+    entrypoint:
+      - python
+      - /canary/bedolaga_canary_migrate.py
+    volumes:
+      - type: bind
+        source: ../../scripts/bedolaga_canary_migrate.py
+        target: /canary/bedolaga_canary_migrate.py
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:size=16m,mode=0700
+    networks:
+      - schema-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  bot:
+    image: res-connect-bedolaga:v3.65.1
+    pull_policy: never
+    build:
+      context: ./vendor/remnawave-bedolaga-telegram-bot
+      args:
+        VERSION: v3.65.1-res-connect-canary
+        VCS_REF: ec0a2cdddb0801ca2e8f24179416cf67ad2f364a
+    restart: "no"
+    read_only: true
+    env_file:
+      - .env.canary
+    environment:
+      BEDOLAGA_SOURCE_COMMIT: ec0a2cdddb0801ca2e8f24179416cf67ad2f364a
+      DOCKER_ENV: "true"
+      DATABASE_MODE: postgresql
+      DATABASE_URL: ""
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+      TELEGRAM_API_URL: ""
+      PROXY_URL: ""
+      NALOGO_PROXY_URL: ""
+      REMNAWAVE_API_URL: ""
+      REMNAWAVE_API_KEY: ""
+      REMNAWAVE_SECRET_KEY: ""
+      REMNAWAVE_USERNAME: ""
+      REMNAWAVE_PASSWORD: ""
+      REMNAWAVE_CADDY_TOKEN: ""
+      ADMIN_IDS: ""
+      USER_ACTION_LOG_ENABLED: "false"
+      MENU_LAYOUT_ENABLED: "false"
+      TZ: Europe/Moscow
+    entrypoint:
+      - python
+      - /canary/bedolaga_canary_entrypoint.py
+    command:
+      - --guard-file
+      - /canary/.env.canary.guard
+      - --evidence-file
+      - /canary/evidence.json
+      - --source-lock
+      - /canary/source-lock.json
+      - --mode
+      - production-canary
+      - --
+      - python
+      - /canary/bedolaga_canary_launcher.py
+      - --guard-file
+      - /canary/.env.canary.guard
+    volumes:
+      - bedolaga_canary_logs:/app/logs
+      - bedolaga_canary_data:/app/data
+      - ../../docs/brand-kit/logo/res-connect-avatar-512.png:/app/vpn_logo.png:ro
+      - type: bind
+        source: ../../scripts/bedolaga_canary_preflight.py
+        target: /canary/bedolaga_canary_preflight.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../scripts/bedolaga_canary_entrypoint.py
+        target: /canary/bedolaga_canary_entrypoint.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../scripts/bedolaga_canary_launcher.py
+        target: /canary/bedolaga_canary_launcher.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.canary.guard
+        target: /canary/.env.canary.guard
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./evidence.canary.json
+        target: /canary/evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./source-lock.json
+        target: /canary/source-lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:size=16m,mode=0700,uid=1000,gid=1000
+    networks:
+      canary:
+      payment-edge:
+        aliases:
+          - bedolaga-canary-payments
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/res-connect-bedolaga-canary-ready && kill -0 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+networks:
+  canary:
+  schema-init:
+    internal: true
+  payment-edge:
+    external: true
+    name: res-connect-payment-edge
+
+volumes:
+  bedolaga_canary_pg:
+  bedolaga_canary_redis:
+  bedolaga_canary_logs:
+  bedolaga_canary_data:

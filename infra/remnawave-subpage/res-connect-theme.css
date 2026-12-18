@@ -1,0 +1,43 @@
+
+/* RES Connect brand overrides. Keep these at the end of the official bundle. */
+:root,
+:root[data-mantine-color-scheme="dark"] {
+  --mantine-color-cyan-0: #f8ffe8 !important;
+  --mantine-color-cyan-1: #edffc2 !important;
+  --mantine-color-cyan-2: #dfff91 !important;
+  --mantine-color-cyan-3: #d3ff64 !important;
+  --mantine-color-cyan-4: #c9ff37 !important;
+  --mantine-color-cyan-5: #b9ef2c !important;
+  --mantine-color-cyan-6: #a6d824 !important;
+  --mantine-color-cyan-7: #8fbd1d !important;
+  --mantine-color-cyan-8: #739b16 !important;
+  --mantine-color-cyan-9: #587711 !important;
+  --mantine-color-cyan-filled: #c9ff37 !important;
+  --mantine-color-cyan-filled-hover: #d5ff62 !important;
+  --mantine-color-cyan-light: rgba(201, 255, 55, 0.13) !important;
+  --mantine-color-cyan-light-hover: rgba(201, 255, 55, 0.19) !important;
+  --mantine-color-cyan-light-color: #c9ff37 !important;
+  --mantine-color-cyan-outline: #c9ff37 !important;
+  --mantine-color-cyan-outline-hover: rgba(201, 255, 55, 0.08) !important;
+  --mantine-color-cyan-text: #c9ff37 !important;
+}
+
+html,
+body {
+  background-color: #090b0d !important;
+}
+
+::selection {
+  color: #090b0d;
+  background: #c9ff37;
+}
+
+/* Keep every verified client visible instead of hiding the Apple choices in a wide row. */
+[class*="appsGrid"] {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important;
+}
+
+[class*="appButton"] {
+  width: 100% !important;
+}

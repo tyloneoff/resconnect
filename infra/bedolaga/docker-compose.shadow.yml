@@ -1,0 +1,117 @@
+name: res-connect-bedolaga-shadow
+
+services:
+  preflight:
+    image: python:3.12-alpine
+    restart: "no"
+    user: "65534:65534"
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command:
+      - python
+      - /preflight/bedolaga_shadow_preflight.py
+      - /config/.env.shadow
+      - --guard-file
+      - /guard/.env.shadow.guard
+    volumes:
+      - type: bind
+        source: ../../scripts/bedolaga_shadow_preflight.py
+        target: /preflight/bedolaga_shadow_preflight.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.shadow
+        target: /config/.env.shadow
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.shadow.guard
+        target: /guard/.env.shadow.guard
+        read_only: true
+        bind:
+          create_host_path: false
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - bedolaga_shadow_pg:/var/lib/postgresql/data
+    networks:
+      - shadow
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - bedolaga_shadow_redis:/data
+    networks:
+      - shadow
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  bot:
+    # Point this only at the reviewed, notice-preserving, pinned v3.65.1 source.
+    build:
+      context: ${BEDOLAGA_SOURCE_DIR:?Path to reviewed pinned Bedolaga v3.65.1 source is required}
+    restart: unless-stopped
+    env_file:
+      - .env.shadow
+    environment:
+      DOCKER_ENV: "true"
+      DATABASE_MODE: postgresql
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+      TZ: Europe/Moscow
+    volumes:
+      - bedolaga_shadow_logs:/app/logs
+      - bedolaga_shadow_data:/app/data
+      - ../../docs/brand-kit/logo/res-connect-avatar-512.png:/app/vpn_logo.png:ro
+    ports:
+      - "127.0.0.1:${BEDOLAGA_SHADOW_PORT:-18080}:8080"
+    networks:
+      - shadow
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+networks:
+  shadow:
+    internal: false
+
+volumes:
+  bedolaga_shadow_pg:
+  bedolaga_shadow_redis:
+  bedolaga_shadow_logs:
+  bedolaga_shadow_data:

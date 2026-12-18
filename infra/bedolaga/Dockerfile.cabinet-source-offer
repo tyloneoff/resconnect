@@ -1,0 +1,28 @@
+FROM python:3.13-alpine AS packer
+
+WORKDIR /work
+COPY scripts/bedolaga_build_source_offer.py /work/build_source_offer.py
+COPY infra/bedolaga/vendor/bedolaga-cabinet /source/bedolaga-cabinet
+RUN python /work/build_source_offer.py \
+    /source/bedolaga-cabinet \
+    /out/bedolaga-cabinet-v1.62.0.tar.gz
+
+FROM python:3.13-alpine
+
+COPY --from=packer \
+    /out/bedolaga-cabinet-v1.62.0.tar.gz \
+    /srv/source/bedolaga-cabinet-v1.62.0.tar.gz
+
+# Serve the single immutable artifact with Python's standard-library HTTP
+# server so the runtime stays non-root, capability-free, and read-only.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+USER 65534:65534
+EXPOSE 8080
+ENTRYPOINT ["python", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/srv"]
+
+LABEL org.opencontainers.image.title="RES Connect Cabinet source offer" \
+      org.opencontainers.image.source="https://github.com/BEDOLAGA-DEV/bedolaga-cabinet" \
+      org.opencontainers.image.version="v1.62.0" \
+      org.opencontainers.image.revision="37713d07cffe02c65ae265afdb1091466247cbbf" \
+      org.opencontainers.image.licenses="AGPL-3.0"

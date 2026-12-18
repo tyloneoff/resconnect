@@ -1,0 +1,6 @@
+node_modules
+.next
+.eslintcache
+*.log
+.env*
+coverage

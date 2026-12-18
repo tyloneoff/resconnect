@@ -1,0 +1,39 @@
+# Reference for the reviewed same-domain checkout contract.  The active
+# production configuration is infra/Caddyfile; keep these matchers equally
+# narrow if the proxy is refactored.
+vpn.example.com {
+    encode zstd gzip
+
+    # The public webhook always enters through the bounded gateway.  The
+    # gateway selects only the reviewed correlation namespace before forwarding
+    # to the narrow Cabinet runtime.
+    handle /platega-webhook {
+        reverse_proxy platega-webhook-gateway:8080
+    }
+
+    # Do not proxy /api/* or a generic Cabinet router.  Only the public checkout
+    # operations implemented by the project-owned narrow runtime are exposed.
+    @checkoutApi path /cabinet/landing/res-connect /cabinet/landing/res-connect/purchase /cabinet/landing/purchase/*
+    handle @checkoutApi {
+        reverse_proxy bedolaga-cabinet-api:8080
+    }
+
+    # This exact static path crosses a dedicated source-offer network whose only
+    # Cabinet-side member is the notice-preserving source archive container.
+    handle /source/bedolaga-cabinet-v1.62.0.tar.gz {
+        reverse_proxy bedolaga-cabinet-source:8080
+    }
+
+    handle {
+        reverse_proxy web:3000
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        X-Frame-Options "DENY"
+        -Server
+    }
+}

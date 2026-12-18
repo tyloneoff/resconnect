@@ -1,0 +1,274 @@
+name: res-connect-bedolaga-cabinet
+
+# This stack remains opt-in and fail-closed. Every service is hidden behind the
+# "reviewed-cabinet" profile and the gate requires fresh control-payment
+# evidence whose policy hash matches the mounted narrow runtime. It never runs
+# upstream main.py or imports the full Cabinet/Web API routers.
+services:
+  gate:
+    profiles: ["reviewed-cabinet"]
+    build:
+      context: ../..
+      dockerfile: infra/bedolaga/Dockerfile.cabinet-gate
+    restart: "no"
+    read_only: true
+    network_mode: none
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --env-file
+      - /gate/.env.cabinet
+      - --evidence-file
+      - /gate/control-payment.json
+      - --source-lock
+      - /source/source-lock.json
+      - --verified-runtime-dir
+      - /verified
+      - --activate-or-verify-sealed-runtime
+      - --runtime-policy
+      - /candidate/bedolaga_cabinet_runtime.py
+      - --runtime-policy
+      - /candidate/bedolaga_cabinet_entrypoint.py
+      - --runtime-policy
+      - /candidate/bedolaga_cabinet_preflight.py
+      - --runtime-policy
+      - /candidate/bedolaga_verify_source_lock.py
+      - --runtime-policy
+      - /candidate/bedolaga_build_source_offer.py
+      - --runtime-policy
+      - /candidate/cabinet-checkout-schema.sql
+      - --runtime-policy
+      - /candidate/docker-compose.cabinet.bootstrap.yml
+      - --runtime-policy
+      - /candidate/docker-compose.cabinet.yml
+      - --runtime-policy
+      - /candidate/Dockerfile.cabinet-gate
+      - --runtime-policy
+      - /candidate/Dockerfile.cabinet-source-offer
+      - --runtime-policy
+      - /candidate/root-Caddyfile
+      - --runtime-policy
+      - /candidate/root-docker-compose.yml
+      - --runtime-policy
+      - /candidate/source-lock.json
+    volumes:
+      - type: volume
+        source: cabinet_verified_runtime
+        target: /verified
+      - type: bind
+        source: ${BEDOLAGA_CABINET_ENV_FILE:-./.env.cabinet}
+        target: /gate/.env.cabinet
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BEDOLAGA_CABINET_EVIDENCE_FILE:-./control-payment.json}
+        target: /gate/control-payment.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./source-lock.json
+        target: /source/source-lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BEDOLAGA_SOURCE_DIR:-./vendor/remnawave-bedolaga-telegram-bot}
+        target: /source/vendor/remnawave-bedolaga-telegram-bot
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CABINET_SOURCE_DIR:-./vendor/bedolaga-cabinet}
+        target: /source/vendor/bedolaga-cabinet
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+
+  postgres:
+    profiles: ["reviewed-cabinet"]
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - cabinet_postgres:/var/lib/postgresql/data
+    networks: ["backend"]
+    depends_on:
+      gate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  cabinet-schema:
+    profiles: ["reviewed-cabinet"]
+    image: postgres:15-alpine
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    command:
+      - psql
+      - --host=postgres
+      - --username=${POSTGRES_USER:?POSTGRES_USER is required}
+      - --dbname=${POSTGRES_DB:?POSTGRES_DB is required}
+      - --set=ON_ERROR_STOP=1
+      - --file=/verified/cabinet-checkout-schema.sql
+    volumes:
+      - type: volume
+        source: cabinet_verified_runtime
+        target: /verified
+        read_only: true
+    networks: ["backend"]
+    depends_on:
+      gate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+
+  bedolaga-api:
+    profiles: ["reviewed-cabinet"]
+    image: ${CABINET_RUNTIME_IMAGE_ID:?Exact promoted candidate image ID is required}
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint:
+      - python
+      - /verified/bedolaga_cabinet_entrypoint.py
+    command:
+      - --env-file
+      - /gate/.env.cabinet
+      - --evidence-file
+      - /gate/control-payment.json
+      - --source-lock
+      - /source/source-lock.json
+      - --verified-runtime-dir
+      - /verified
+      - --runtime-policy
+      - /verified/bedolaga_cabinet_runtime.py
+      - --runtime-policy
+      - /verified/bedolaga_cabinet_entrypoint.py
+      - --runtime-policy
+      - /verified/bedolaga_cabinet_preflight.py
+      - --runtime-policy
+      - /verified/bedolaga_verify_source_lock.py
+      - --runtime-policy
+      - /verified/bedolaga_build_source_offer.py
+      - --runtime-policy
+      - /verified/cabinet-checkout-schema.sql
+      - --runtime-policy
+      - /verified/docker-compose.cabinet.bootstrap.yml
+      - --runtime-policy
+      - /verified/docker-compose.cabinet.yml
+      - --runtime-policy
+      - /verified/Dockerfile.cabinet-gate
+      - --runtime-policy
+      - /verified/Dockerfile.cabinet-source-offer
+      - --runtime-policy
+      - /verified/root-Caddyfile
+      - --runtime-policy
+      - /verified/root-docker-compose.yml
+      - --runtime-policy
+      - /verified/source-lock.json
+    env_file:
+      - ${BEDOLAGA_CABINET_ENV_FILE:-./.env.cabinet}
+    environment:
+      PYTHONPATH: /verified
+    volumes:
+      - type: volume
+        source: cabinet_verified_runtime
+        target: /verified
+        read_only: true
+      - type: bind
+        source: ${BEDOLAGA_CABINET_ENV_FILE:-./.env.cabinet}
+        target: /gate/.env.cabinet
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BEDOLAGA_CABINET_EVIDENCE_FILE:-./control-payment.json}
+        target: /gate/control-payment.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./source-lock.json
+        target: /source/source-lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BEDOLAGA_SOURCE_DIR:-./vendor/remnawave-bedolaga-telegram-bot}
+        target: /source/vendor/remnawave-bedolaga-telegram-bot
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CABINET_SOURCE_DIR:-./vendor/bedolaga-cabinet}
+        target: /source/vendor/bedolaga-cabinet
+        read_only: true
+        bind:
+          create_host_path: false
+    expose: ["8080"]
+    networks:
+      backend:
+      events:
+        aliases:
+          - bedolaga-cabinet-api
+      payment-edge:
+        aliases:
+          - bedolaga-cabinet-api
+    depends_on:
+      gate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      cabinet-schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"
+      interval: 10s
+      timeout: 2s
+      retries: 10
+      start_period: 10s
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+
+networks:
+  backend:
+    internal: true
+  payment-edge:
+    external: true
+    name: res-connect-payment-edge
+  events:
+    external: true
+    name: res-connect-events
+
+volumes:
+  cabinet_postgres:
+    external: true
+    name: ${CABINET_POSTGRES_VOLUME_NAME:?Existing bootstrap checkout PostgreSQL volume name is required}
+  cabinet_verified_runtime:
+    external: true
+    name: ${CABINET_VERIFIED_RUNTIME_VOLUME_NAME:?New empty reviewed runtime volume name is required}

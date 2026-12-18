@@ -1,0 +1,182 @@
+name: res-connect-bedolaga-cutover
+
+services:
+  preflight:
+    image: python:3.13-alpine
+    restart: "no"
+    user: "65534:65534"
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command:
+      - python
+      - /cutover/bedolaga_cutover_preflight.py
+      - /cutover/.env.cutover
+      - --guard-file
+      - /cutover/.env.cutover.guard
+      - --evidence-file
+      - /cutover/evidence.json
+      - --mode
+      - maintenance-cutover
+    volumes:
+      - type: bind
+        source: ../../scripts/bedolaga_cutover_preflight.py
+        target: /cutover/bedolaga_cutover_preflight.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.cutover
+        target: /cutover/.env.cutover
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.cutover.guard
+        target: /cutover/.env.cutover.guard
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./evidence.json
+        target: /cutover/evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - bedolaga_cutover_pg:/var/lib/postgresql/data
+    networks:
+      - cutover
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - bedolaga_cutover_redis:/data
+    networks:
+      - cutover
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  bot:
+    build:
+      context: ${BEDOLAGA_SOURCE_DIR:?Pinned Bedolaga v3.65.1 source is required}
+      args:
+        VERSION: v3.65.1-res-connect-cutover
+        VCS_REF: ec0a2cdddb0801ca2e8f24179416cf67ad2f364a
+    restart: "no"
+    env_file:
+      - .env.cutover
+    environment:
+      DOCKER_ENV: "true"
+      DATABASE_MODE: postgresql
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+      TZ: Europe/Moscow
+    entrypoint:
+      - python
+      - /cutover/bedolaga_cutover_entrypoint.py
+    command:
+      - --guard-file
+      - /cutover/.env.cutover.guard
+      - --evidence-file
+      - /cutover/evidence.json
+      - --mode
+      - maintenance-cutover
+      - --
+      - python
+      - /cutover/bedolaga_cutover_read_only.py
+      - --guard-file
+      - /cutover/.env.cutover.guard
+    volumes:
+      - bedolaga_cutover_logs:/app/logs
+      - bedolaga_cutover_data:/app/data
+      - ../../docs/brand-kit/logo/res-connect-avatar-512.png:/app/vpn_logo.png:ro
+      - type: bind
+        source: ../../scripts/bedolaga_cutover_preflight.py
+        target: /cutover/bedolaga_cutover_preflight.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../scripts/bedolaga_cutover_entrypoint.py
+        target: /cutover/bedolaga_cutover_entrypoint.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../scripts/bedolaga_cutover_read_only.py
+        target: /cutover/bedolaga_cutover_read_only.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.cutover.guard
+        target: /cutover/.env.cutover.guard
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./evidence.json
+        target: /cutover/evidence.json
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${BEDOLAGA_CUTOVER_PORT:-18081}:8080"
+    networks:
+      - cutover
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/res-connect-bedolaga-cutover-ready && kill -0 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  cutover:
+    internal: false
+
+volumes:
+  bedolaga_cutover_pg:
+  bedolaga_cutover_redis:
+  bedolaga_cutover_logs:
+  bedolaga_cutover_data:

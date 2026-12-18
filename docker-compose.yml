@@ -1,0 +1,228 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: res_connect
+      POSTGRES_USER: res_connect
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - res_connect_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U res_connect -d res_connect"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./apps/api
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DEMO_MODE: "false"
+      DATABASE_URL: postgresql+psycopg://res_connect:${POSTGRES_PASSWORD}@postgres:5432/res_connect
+      ADMIN_SECRET: ${ADMIN_SECRET:?ADMIN_SECRET is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      CHECKOUT_AUTH_SECRET: ${CHECKOUT_AUTH_SECRET:?CHECKOUT_AUTH_SECRET is required}
+      BOT_SERVICE_SECRET: ${BOT_SERVICE_SECRET:?BOT_SERVICE_SECRET is required}
+      PAYMENT_EVENT_SECRET: ${PAYMENT_EVENT_SECRET:?PAYMENT_EVENT_SECRET is required}
+      TRIALS_ENABLED: ${TRIALS_ENABLED:-false}
+      TRIAL_FULFILLMENT_SECRET: ${TRIAL_FULFILLMENT_SECRET:-local-trial-fulfillment-secret}
+      TRIAL_FULFILLMENT_URL: ${TRIAL_FULFILLMENT_URL:-http://res-connect-trial-api:8080/internal/res-connect/trials/fulfill}
+      TRIAL_DURATION_HOURS: ${TRIAL_DURATION_HOURS:-24}
+      TRIAL_DEFAULT_DEVICE_LIMIT: ${TRIAL_DEFAULT_DEVICE_LIMIT:-2}
+      TRIAL_FULFILLMENT_TIMEOUT_SECONDS: ${TRIAL_FULFILLMENT_TIMEOUT_SECONDS:-20}
+      PROMO_CODE_SECRET: ${PROMO_CODE_SECRET:-local-promo-code-secret-change-me}
+      PROMO_REDEEM_MAX_ATTEMPTS_PER_15M: ${PROMO_REDEEM_MAX_ATTEMPTS_PER_15M:-10}
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
+      BOT_USERNAME: example_vpn_bot
+      TELEGRAM_OIDC_ENABLED: ${TELEGRAM_OIDC_ENABLED:-false}
+      TELEGRAM_OIDC_CLIENT_ID: ${TELEGRAM_OIDC_CLIENT_ID:-}
+      TELEGRAM_OIDC_CLIENT_SECRET: ${TELEGRAM_OIDC_CLIENT_SECRET:-}
+      TELEGRAM_OIDC_REDIRECT_URI: ${TELEGRAM_OIDC_REDIRECT_URI:-https://vpn.example.com/api/v1/auth/telegram/oidc/callback}
+      TELEGRAM_OIDC_RETURN_URL: ${TELEGRAM_OIDC_RETURN_URL:-https://vpn.example.com/cabinet}
+      TELEGRAM_OIDC_START_MAX_REQUESTS_PER_15M: ${TELEGRAM_OIDC_START_MAX_REQUESTS_PER_15M:-6}
+      TELEGRAM_OIDC_MAX_STARTS_PER_15M: ${TELEGRAM_OIDC_MAX_STARTS_PER_15M:-250}
+      REMNAWAVE_MODE: ${REMNAWAVE_MODE:-read_only}
+      REMNAWAVE_WRITE_ENABLED: ${REMNAWAVE_WRITE_ENABLED:-false}
+      MANUAL_LINK_WRITE_ENABLED: ${MANUAL_LINK_WRITE_ENABLED:-false}
+      MANUAL_LINK_ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
+      COMMERCIAL_PROVISIONING_ENABLED: ${COMMERCIAL_PROVISIONING_ENABLED:-false}
+      REMNAWAVE_COMMERCIAL_SQUAD_UUIDS: ${REMNAWAVE_COMMERCIAL_SQUAD_UUIDS:-}
+      REMNAWAVE_TRIAL_SQUAD_UUID: ${REMNAWAVE_TRIAL_SQUAD_UUID:-}
+      COMMERCIAL_TRIAL_DAYS: ${COMMERCIAL_TRIAL_DAYS:-3}
+      COMMERCIAL_DEFAULT_DEVICE_LIMIT: ${COMMERCIAL_DEFAULT_DEVICE_LIMIT:-2}
+      REMNAWAVE_BASE_URL: ${REMNAWAVE_BASE_URL:?REMNAWAVE_BASE_URL is required}
+      REMNAWAVE_TOKEN: ${REMNAWAVE_TOKEN:?REMNAWAVE_TOKEN is required}
+      REMNAWAVE_TIMEOUT_SECONDS: ${REMNAWAVE_TIMEOUT_SECONDS:-15}
+      PAYMENT_PROVIDER: mock
+      PAYMENTS_ENABLED: "false"
+      CORS_ORIGINS: https://vpn.example.com,https://www.vpn.example.com
+      TERMS_VERSION: ${TERMS_VERSION:-2026-07-22}
+      PRIVACY_VERSION: ${PRIVACY_VERSION:-2026-07-22}
+      PERSONAL_DATA_CONSENT_VERSION: ${PERSONAL_DATA_CONSENT_VERSION:-2026-07-17}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      default:
+      events:
+        aliases:
+          - res-connect-api
+      trials-rpc:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_DEVICE_ADDONS_ENABLED: ${NEXT_PUBLIC_DEVICE_ADDONS_ENABLED:-false}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.bot
+    restart: unless-stopped
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
+      SERVICE_NAME: RES Connect | RES VPN
+      BOT_MOCK_MODE: "false"
+      RES_CONNECT_API_URL: http://api:8000
+      BOT_SERVICE_SECRET: ${BOT_SERVICE_SECRET:?BOT_SERVICE_SECRET is required}
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
+      ADMIN_CONTACT_URL: ${ADMIN_CONTACT_URL:-https://t.me/example_support_bot}
+      MINI_APP_URL: ${MINI_APP_URL:-https://vpn.example.com/cabinet}
+      NOTIFICATION_POLL_SECONDS: ${NOTIFICATION_POLL_SECONDS:-5}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  support-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.bot
+    command: ["python", "-m", "fractal_remnawave_bot.support_bot"]
+    restart: unless-stopped
+    environment:
+      SUPPORT_BOT_TOKEN: ${SUPPORT_BOT_TOKEN:?SUPPORT_BOT_TOKEN is required}
+      SUPPORT_BOT_USERNAME: ${SUPPORT_BOT_USERNAME:-example_support_bot}
+      SUPPORT_GROUP_ID: ${SUPPORT_GROUP_ID:-}
+      RES_CONNECT_API_URL: http://api:8000
+      RES_CONNECT_API_TIMEOUT: ${RES_CONNECT_API_TIMEOUT:-8}
+      BOT_SERVICE_SECRET: ${BOT_SERVICE_SECRET:?BOT_SERVICE_SECRET is required}
+      SUPPORT_RELAY_RETENTION_DAYS: ${SUPPORT_RELAY_RETENTION_DAYS:-90}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+      api:
+        condition: service_started
+      platega-webhook-gateway:
+        condition: service_started
+      bedolaga-cabinet-source:
+        condition: service_healthy
+    networks:
+      - default
+      - payment-edge
+      - source-offer
+
+  platega-webhook-gateway:
+    build:
+      context: .
+      dockerfile: infra/bedolaga/Dockerfile.platega-webhook-gateway
+    restart: unless-stopped
+    expose:
+      - "8080"
+    networks:
+      payment-edge:
+        aliases:
+          - platega-webhook-gateway
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    read_only: true
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  bedolaga-cabinet-source:
+    build:
+      context: .
+      dockerfile: infra/bedolaga/Dockerfile.cabinet-source-offer
+    restart: unless-stopped
+    expose:
+      - "8080"
+    user: "65534:65534"
+    networks:
+      source-offer:
+        aliases:
+          - bedolaga-cabinet-source
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; request=urllib.request.Request('http://127.0.0.1:8080/source/bedolaga-cabinet-v1.62.0.tar.gz', method='HEAD'); response=urllib.request.urlopen(request, timeout=2); assert response.status == 200; assert int(response.headers.get('Content-Length', '0')) > 0"
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  payment-edge:
+    name: res-connect-payment-edge
+  events:
+    name: res-connect-events
+  trials-rpc:
+    name: res-connect-trials-rpc
+    internal: true
+  source-offer:
+    name: res-connect-source-offer
+    internal: true
+
+volumes:
+  res_connect_pg:
+  caddy_data:
+  caddy_config:

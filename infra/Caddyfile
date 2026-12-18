@@ -1,0 +1,55 @@
+www.vpn.example.com {
+    redir https://vpn.example.com{uri} permanent
+}
+
+vpn.example.com {
+    encode zstd gzip
+
+    @telegramSupport path /telegram
+    redir @telegramSupport https://t.me/example_support_bot temporary
+
+    @health path /health /ready
+    handle @health {
+        reverse_proxy api:8000
+    }
+
+    @plategaWebhook path /platega-webhook
+    handle @plategaWebhook {
+        reverse_proxy platega-webhook-gateway:8080 {
+            # Buffer every body the gateway can accept before opening an
+            # upstream worker. Slow public clients therefore stay in Caddy's
+            # asynchronous edge instead of consuming the bounded Python pool.
+            request_buffers 32768
+        }
+    }
+
+    # Expose only the exact AGPL corresponding-source artifact.  The dedicated
+    # network contains no Cabinet API or frontend service, so this route cannot
+    # become a generic proxy into the reviewed Cabinet stack.
+    @cabinetSourceOffer path /source/bedolaga-cabinet-v1.62.0.tar.gz
+    handle @cabinetSourceOffer {
+        reverse_proxy bedolaga-cabinet-source:8080
+    }
+
+    handle /api/* {
+        reverse_proxy api:8000 {
+            header_up X-RES-Connect-Client-IP {remote_host}
+        }
+    }
+
+    @checkoutApi path /cabinet/landing/res-connect /cabinet/landing/res-connect/purchase /cabinet/landing/purchase/*
+    handle @checkoutApi {
+        reverse_proxy bedolaga-cabinet-api:8080
+    }
+
+    handle {
+        reverse_proxy web:3000
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+}

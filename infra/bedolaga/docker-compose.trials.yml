@@ -1,0 +1,102 @@
+name: res-connect-trials
+
+# Private trial fulfillment only. It deliberately has no public port, Caddy
+# route, payment-edge network, Platega client, or Telegram bot token. The
+# existing checkout PostgreSQL database is reused only so its advisory locks
+# serialize trial and future paid Remnawave provisioning for one Telegram ID.
+services:
+  schema:
+    image: ${TRIAL_POSTGRES_IMAGE_ID:?Exact locally available PostgreSQL image ID is required}
+    pull_policy: never
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      TRIAL_POSTGRES_PASSWORD: ${TRIAL_POSTGRES_PASSWORD:?TRIAL_POSTGRES_PASSWORD is required}
+    entrypoint: ["/bin/sh", "/schema/apply-trial-schema.sh"]
+    volumes:
+      - ./trial-fulfillment-schema.sql:/schema/trial-fulfillment-schema.sql:ro
+      - ./apply-trial-schema.sh:/schema/apply-trial-schema.sh:ro
+    networks: [database]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+
+  trial-api:
+    image: ${TRIAL_RUNTIME_IMAGE_ID:?Exact immutable trial runtime image ID is required}
+    pull_policy: never
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      RES_CONNECT_RUNTIME_MODE: trial_only
+      CABINET_PUBLIC_ENABLED: "false"
+      CABINET_ORIGIN: https://vpn.example.com
+      WEB_API_ENABLED: "false"
+      WEB_API_DOCS_ENABLED: "false"
+      PLATEGA_ENABLED: "false"
+      DEVICE_ADDONS_ENABLED: "false"
+      PLATEGA_MERCHANT_ID: ""
+      PLATEGA_SECRET: ""
+      BOT_TOKEN: ""
+      TELEGRAM_API_URL: ""
+      REMNAWAVE_API_URL: https://admin.vpn.example.com
+      REMNAWAVE_API_KEY: ${REMNAWAVE_API_KEY:?REMNAWAVE_API_KEY is required}
+      REMNAWAVE_AUTH_TYPE: api_key
+      REMNAWAVE_PROTECTED_SQUAD_NAME: old-users
+      REMNAWAVE_PROTECTED_SQUAD_UUID: ${REMNAWAVE_PROTECTED_SQUAD_UUID:?REMNAWAVE_PROTECTED_SQUAD_UUID is required}
+      REMNAWAVE_COMMERCIAL_SQUAD_UUIDS: ${REMNAWAVE_COMMERCIAL_SQUAD_UUIDS:?REMNAWAVE_COMMERCIAL_SQUAD_UUIDS is required}
+      REMNAWAVE_TRIAL_SQUAD_UUID: ${REMNAWAVE_TRIAL_SQUAD_UUID:?REMNAWAVE_TRIAL_SQUAD_UUID is required}
+      REMNAWAVE_COMMERCIAL_TAG: RES_CONNECT
+      REMNAWAVE_CREATE_OWNERSHIP_SECRET: ${REMNAWAVE_CREATE_OWNERSHIP_SECRET:?REMNAWAVE_CREATE_OWNERSHIP_SECRET is required}
+      REMNAWAVE_USER_DELETE_MODE: disable
+      REMNAWAVE_AUTO_SYNC_ENABLED: "false"
+      REMNAWAVE_WEBHOOK_ENABLED: "false"
+      TRIALS_ENABLED: "true"
+      TRIAL_FULFILLMENT_SECRET: ${TRIAL_FULFILLMENT_SECRET:?TRIAL_FULFILLMENT_SECRET is required}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: res_connect_trial_runtime
+      POSTGRES_PASSWORD: ${TRIAL_POSTGRES_PASSWORD:?TRIAL_POSTGRES_PASSWORD is required}
+    expose: ["8080"]
+    networks:
+      database:
+      rpc:
+        aliases:
+          - res-connect-trial-api
+      egress:
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  database:
+    external: true
+    name: ${TRIAL_DATABASE_NETWORK_NAME:?Existing checkout database network is required}
+  rpc:
+    external: true
+    name: res-connect-trials-rpc
+  egress:
+    internal: false

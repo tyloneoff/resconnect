@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            apps/api/pyproject.toml
+      - name: Install dependencies
+        run: python -m pip install -e . -e "apps/api[test]"
+      - name: Checkout pinned Bedolaga sources
+        run: |
+          mkdir -p infra/bedolaga/vendor
+          git clone --quiet --depth 1 --branch v3.65.1 \
+            https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git \
+            infra/bedolaga/vendor/remnawave-bedolaga-telegram-bot
+          git clone --quiet --depth 1 --branch v1.62.0 \
+            https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git \
+            infra/bedolaga/vendor/bedolaga-cabinet
+          python -m scripts.bedolaga_verify_source_lock
+      - name: Run repository tests
+        run: python -m pytest tests -q
+      - name: Run API tests
+        run: python -m pytest apps/api/tests -q
+
+  web:
+    name: Web lint and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test Remnawave subscription settings
+        run: node --test ../../infra/remnawave-subpage/apply-subscription-settings.test.mjs
+      - name: Lint
+        run: pnpm lint
+      - name: Build
+        run: pnpm build
+
+  compose:
+    name: Compose validation
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password
+      ADMIN_SECRET: ci-admin-secret-not-for-production
+      SESSION_SECRET: ci-session-secret-not-for-production
+      CHECKOUT_AUTH_SECRET: ci-checkout-secret-not-for-production
+      BOT_SERVICE_SECRET: ci-bot-service-secret-not-for-production
+      PAYMENT_EVENT_SECRET: ci-payment-event-secret-not-for-production
+      BOT_TOKEN: ci-placeholder-token
+      SUPPORT_BOT_TOKEN: ci-support-placeholder-token
+      SUPPORT_GROUP_ID: -1001234567890
+      REMNAWAVE_BASE_URL: https://admin.vpn.example.com
+      REMNAWAVE_TOKEN: ci-placeholder-token
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate Docker Compose
+        run: docker compose config --quiet

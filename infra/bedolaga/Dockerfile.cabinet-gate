@@ -1,0 +1,33 @@
+FROM python:3.13-alpine
+
+RUN apk add --no-cache git
+
+WORKDIR /gate-bin
+
+# The executable verifier is baked into the image and never shadowed by a
+# bind mount. Candidate policy files live in a separate namespace; the gate
+# hashes and copies their exact bytes into the sealed runtime volume.
+COPY scripts/bedolaga_cabinet_preflight.py /gate-bin/bedolaga_cabinet_preflight.py
+COPY scripts/bedolaga_verify_source_lock.py /gate-bin/bedolaga_verify_source_lock.py
+COPY scripts/bedolaga_build_source_offer.py /gate-bin/bedolaga_build_source_offer.py
+COPY scripts/bedolaga_cabinet_preflight.py /candidate/bedolaga_cabinet_preflight.py
+COPY scripts/bedolaga_cabinet_entrypoint.py /candidate/bedolaga_cabinet_entrypoint.py
+COPY scripts/bedolaga_cabinet_runtime.py /candidate/bedolaga_cabinet_runtime.py
+COPY scripts/bedolaga_verify_source_lock.py /candidate/bedolaga_verify_source_lock.py
+COPY scripts/bedolaga_build_source_offer.py /candidate/bedolaga_build_source_offer.py
+COPY infra/bedolaga/cabinet-checkout-schema.sql /candidate/cabinet-checkout-schema.sql
+COPY infra/bedolaga/docker-compose.cabinet.bootstrap.yml /candidate/docker-compose.cabinet.bootstrap.yml
+COPY infra/bedolaga/docker-compose.cabinet.yml /candidate/docker-compose.cabinet.yml
+COPY infra/bedolaga/Dockerfile.cabinet-gate /candidate/Dockerfile.cabinet-gate
+COPY infra/bedolaga/Dockerfile.cabinet-source-offer /candidate/Dockerfile.cabinet-source-offer
+COPY infra/Caddyfile /candidate/root-Caddyfile
+COPY docker-compose.yml /candidate/root-docker-compose.yml
+COPY infra/bedolaga/source-lock.json /candidate/source-lock.json
+RUN mkdir /verified && chown 1000:1000 /verified
+
+# Production checkout/env artifacts are mode 0600 and owned by the deployment
+# account (UID/GID 1000 on the approved host). Use the same unprivileged numeric
+# identity so the network-disabled gate can read them without broadening file
+# permissions.
+USER 1000:1000
+ENTRYPOINT ["python", "/gate-bin/bedolaga_cabinet_preflight.py"]

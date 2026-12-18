@@ -1,0 +1,104 @@
+name: res-connect-checkout-bootstrap
+
+# One-time, isolated checkout bootstrap used to collect the first real Platega
+# control-payment evidence. It intentionally starts only the project-owned
+# narrow FastAPI runtime; it never starts upstream main.py, Telegram polling,
+# or the upstream Cabinet/admin router.
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - checkout_bootstrap_postgres:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  schema:
+    image: postgres:15-alpine
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    command:
+      - psql
+      - --host=postgres
+      - --username=${POSTGRES_USER:?POSTGRES_USER is required}
+      - --dbname=${POSTGRES_DB:?POSTGRES_DB is required}
+      - --set=ON_ERROR_STOP=1
+      - --file=/schema/cabinet-checkout-schema.sql
+    volumes:
+      - ./cabinet-checkout-schema.sql:/schema/cabinet-checkout-schema.sql:ro
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  checkout:
+    image: ${CABINET_RUNTIME_IMAGE_ID:?Exact promoted candidate image ID is required}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 60s
+    entrypoint:
+      - uvicorn
+      - bedolaga_cabinet_runtime:create_app_from_env
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-access-log
+      - --log-level
+      - warning
+    env_file:
+      - ${BEDOLAGA_CABINET_ENV_FILE:-./.env.cabinet}
+    environment:
+      PYTHONPATH: /checkout
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../../scripts/bedolaga_cabinet_runtime.py:/checkout/bedolaga_cabinet_runtime.py:ro
+    expose: ["8080"]
+    networks:
+      backend:
+      payment-edge:
+        aliases:
+          - bedolaga-cabinet-api
+      events:
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  backend:
+    internal: true
+  payment-edge:
+    external: true
+    name: res-connect-payment-edge
+  events:
+    external: true
+    name: res-connect-events
+
+volumes:
+  checkout_bootstrap_postgres:

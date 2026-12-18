@@ -1,0 +1,6 @@
+.env.shadow
+.env.shadow.guard
+.env.canary
+.env.canary.guard
+evidence.canary.json
+vendor/

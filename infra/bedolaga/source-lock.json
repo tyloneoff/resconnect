@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "name": "remnawave-bedolaga-telegram-bot",
+      "directory": "vendor/remnawave-bedolaga-telegram-bot",
+      "repository": "https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot.git",
+      "tag": "v3.65.1",
+      "commit": "ec0a2cdddb0801ca2e8f24179416cf67ad2f364a",
+      "license": "MIT License with Commons Clause License Condition v1.0"
+    },
+    {
+      "name": "bedolaga-cabinet",
+      "directory": "vendor/bedolaga-cabinet",
+      "repository": "https://github.com/BEDOLAGA-DEV/bedolaga-cabinet.git",
+      "tag": "v1.62.0",
+      "commit": "37713d07cffe02c65ae265afdb1091466247cbbf",
+      "license": "AGPL-3.0"
+    }
+  ]
+}

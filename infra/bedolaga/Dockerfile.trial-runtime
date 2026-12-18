@@ -1,0 +1,13 @@
+ARG CABINET_RUNTIME_BASE_IMAGE_REF
+FROM ${CABINET_RUNTIME_BASE_IMAGE_REF}
+
+USER root
+WORKDIR /trial-runtime
+COPY scripts/bedolaga_cabinet_runtime.py /trial-runtime/bedolaga_cabinet_runtime.py
+RUN chmod 0444 /trial-runtime/bedolaga_cabinet_runtime.py
+
+ENV PYTHONPATH=/trial-runtime \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER 1000:1000
+ENTRYPOINT ["uvicorn", "bedolaga_cabinet_runtime:create_trial_app_from_env", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--log-level", "warning"]
